@@ -122,12 +122,13 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 <h3>手続きの公式サイト</h3><p><a href="https://esta.cbp.dhs.gov/" target="_blank" rel="noopener">ESTA（アメリカの電子渡航認証）</a></p><p class="sub">遅くとも出発の72時間前までの申請・取得がすすめられています。代行をうたう別サイトに注意してください。</p><p style="margin-top:10px"><a href="https://www.vjw.digital.go.jp/" target="_blank" rel="noopener">Visit Japan Web（日本帰国時の税関申告）</a></p><p style="margin-top:10px"><a href="https://www.ana.co.jp/int/guide/baggage.html" target="_blank" rel="noopener">ANA 国際線の手荷物ルール</a></p><p class="sub">モバイルバッテリーは1人2個まで、預け入れはできません。機内持ち込みは手荷物1個と身の回り品1個、合計10kg以内です。</p></section>
 
 <style>
-.conv{background:var(--fix);border-radius:18px;padding:16px;margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px}.conv label,.f label{font-size:14px;font-weight:700;display:grid;gap:4px}.conv output{grid-column:1/-1;font-weight:700}.conv output b{font-size:30px;font-weight:900;margin-right:8px}.conv table{width:100%;border-collapse:collapse;font-size:15px;margin-top:6px}.conv td{padding:5px 0;border-top:1px solid var(--line)}.conv td+td{text-align:right;font-variant-numeric:tabular-nums}
+.conv{background:var(--fix);border-radius:18px;padding:16px;margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px}.conv label,.f label{font-size:14px;font-weight:700;display:grid;gap:4px}#usd,#jpy{font-size:22px;font-weight:900}.conv .rt{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:15px}.rt input{width:110px;font-weight:700}.rn{grid-column:1/-1;margin-top:-6px}.rn button{color:var(--sea);font-weight:700;padding:0 6px}.rn a{font-weight:500}.conv output{grid-column:1/-1;font-weight:700}.conv output:empty{display:none}
+.amt small{display:block;font-size:13px;font-weight:500;color:var(--sub);text-align:right}#camt{font-weight:900;font-size:18px;margin-top:-6px}.conv table{width:100%;border-collapse:collapse;font-size:15px;margin-top:6px}.conv td{padding:5px 0;border-top:1px solid var(--line)}.conv td+td{text-align:right;font-variant-numeric:tabular-nums}
 .sum{display:flex;gap:28px;flex-wrap:wrap;margin:12px 0}.sum b{display:block;font-size:26px;font-weight:900;line-height:1.2}
 .amt{font-weight:900;font-variant-numeric:tabular-nums}
 </style>
 <section id="s-cost" hidden><h2>お金</h2>
-<div class="conv"><label>ドル<input id="usd" inputmode="decimal" placeholder="例 25"></label><label>1ドル＝何円<input id="rate" inputmode="decimal" placeholder="例 157.71"></label><output id="cv"></output></div>
+<div class="conv"><label>ドル<input id="usd" inputmode="decimal" autocomplete="off" placeholder="例 25"></label><label>円<input id="jpy" inputmode="decimal" autocomplete="off" placeholder="例 5,000"></label><label class="rt">1ドル＝<input id="rate" inputmode="decimal" autocomplete="off">円</label><p class="sub rn" id="rn"></p><output id="cv"></output></div>
 <div class="top" style="margin-top:26px"><h2>使ったお金</h2><button class="main" data-a="addcost">支出を追加</button></div><div class="sum" id="sum"></div><div id="costl"></div></section>
 
 <style>.f{display:grid;gap:12px}.sos{background:var(--hib);color:var(--on);border-radius:18px;padding:14px 16px;margin-top:26px}.sos a{color:inherit;font-size:20px;font-weight:900}.sos h3{margin:0 0 6px}.sos p{font-size:14px;margin-bottom:6px}</style>
@@ -252,7 +253,13 @@ const md=s=>s?s.slice(5).replace('-','/').replace(/^0/,'').replace('/0','/'):'';
 const num=s=>{const n=parseFloat(String(s??'').normalize('NFKC').replace(/[,，$¥円]/g,''));return isFinite(n)?n:0},yen=n=>'¥'+Math.round(n).toLocaleString('ja-JP'),usd=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 function sug(el,title,L,a){$(el).hidden=!L.length;$(el).innerHTML=`<h3>${title}</h3><p class="sub">タップで追加できます。</p><div>${L.map((x,i)=>`<button data-a="${a}" data-n="${esc(x[0])}" data-x="${esc(x[1])}">＋ ${esc(x[0])}</button>`).join('')}${L.length>1?`<button data-a="${a}all">すべて追加</button>`:''}</div>`}
 let packS=[],todoS=[];
-function conv(){const r=num($('rate').value),u=num($('usd').value);$('cv').innerHTML=u?`${r?`<b>${yen(u*r)}</b>`:'レートを入れると円がわかります。'}<table>${[15,18,20].map(p=>`<tr><td>チップ${p}%込み</td><td>${usd(u*(1+p/100))}${r?'　'+yen(u*(1+p/100)*r):''}</td></tr>`).join('')}</table>`:'金額を入れると、円とチップ込みの金額が出ます。'}
+/* 為替：毎日のレートを自動取得。手入力があればそちらを使う */
+let FX=ls('hw-fx')||{v:161.92,d:'12/27',at:0},side='usd';
+const manual=()=>num(D['set-rate']?.v),rate=()=>manual()||FX.v,toY=u=>yen(u*rate()),toU=y=>usd(y/rate());
+async function getFx(){if(Date.now()-FX.at<6*36e5)return;try{const j=await(await fetch('https://open.er-api.com/v6/latest/USD')).json(),v=j.rates?.JPY;if(j.result==='success'&&v>50&&v<500){const d=zone(j.time_last_update_unix*1e3,'J');FX={v:Math.round(v*100)/100,d:d.getUTCMonth()+1+'/'+d.getUTCDate(),at:Date.now()};ls('hw-fx',FX);draw()}}catch(e){}}
+function conv(){const r=num($('rate').value)||rate(),a=$(side),n=num(a.value),o=$(side==='usd'?'jpy':'usd');o.value=n?(side==='usd'?Math.round(n*r).toLocaleString('ja-JP'):(n/r).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})):'';
+const u=side==='usd'?n:n/r;$('cv').innerHTML=u?`<table>${[15,18,20].map(p=>`<tr><td>チップ${p}%込み</td><td>${usd(u*(1+p/100))}　${yen(u*(1+p/100)*r)}</td></tr>`).join('')}</table>`:''}
+function camt(){const e=$('camt');if(!e)return;const n=num($('f-amt').value);e.textContent=n?'約 '+($('f-cur').value==='円'?toU(n):toY(n)):'';e.hidden=!n}
 function draw(){const f=document.activeElement?.id;hero();plan();hotels();
 const pk=list('pack'),pd=pk.filter(x=>x.done).length;$('pbar').style.width=(pk.length?pd/pk.length*100:0)+'%';$('pct').textContent=pk.length?`${pk.length}個のうち${pd}個 準備できました`:'まだ荷物がありません。';
 $('bagpick').innerHTML=BAG.map((b,i)=>`<button type="button" id="b-${i}" data-a="bag" data-i="${b}" aria-pressed="${b===ui.bag}">${b}に入れる</button>`).join('');
@@ -261,10 +268,10 @@ packS=BAG.flatMap(b=>PACK[b].map(n=>[n,b])).filter(([n])=>!pk.some(x=>x.name===n
 const td=list('todo'),j=zone(Date.now(),'J').toISOString().slice(0,10);$('tct').textContent=td.length?`残り${td.filter(x=>!x.done).length}件`:'まだありません。下の候補からも選べます。';
 $('todol').innerHTML=td.sort((a,b)=>(!!a.done-!!b.done)||((a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:0)).map(x=>li(x,(x.due?`<small class="${!x.done&&x.due<j?'late':''}">${md(x.due)}まで</small>`:'')+(x.note?`<small>${esc(x.note)}</small>`:''),'edittodo')).join('');
 todoS=TODO.filter(([n])=>!td.some(x=>x.name===n));sug('todos','やっておくと安心',todoS,'stodo');
-const r=D['set-rate']?.v||'';if(f!=='rate')$('rate').value=r;conv();
+const r=rate();if(f!=='rate')$('rate').value=r;$('rn').innerHTML=manual()?'手入力のレート <button data-a="autorate">自動に戻す</button>':`${esc(FX.d)}のレート　<a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a>`;conv();
 const co=list('cost').reverse(),U=co.filter(x=>x.cur!=='円').reduce((s,x)=>s+num(x.amt),0),Y=co.filter(x=>x.cur==='円').reduce((s,x)=>s+num(x.amt),0);
-$('sum').innerHTML=co.length?`<div><span class="sub">ドル</span><b>${usd(U)}</b></div><div><span class="sub">円</span><b>${yen(Y)}</b></div>${num(r)&&U?`<div><span class="sub">合計（円換算）</span><b>${yen(Y+U*num(r))}</b></div>`:''}`:'';
-$('costl').innerHTML=co.map(x=>`<div class="li"><button class="nm" data-a="editcost" data-i="${esc(x.id)}">${esc(x.name)}<small>${esc(x.day||'')}　${esc(x.cat||'')}</small></button><span class="amt">${x.cur==='円'?yen(num(x.amt)):usd(num(x.amt))}</span></div>`).join('')||'<p class="empty">旅行中の支払いを記録すると、ここに合計が出ます。</p>';
+$('sum').innerHTML=co.length?`<div><span class="sub">ドル</span><b>${usd(U)}</b></div><div><span class="sub">円</span><b>${yen(Y)}</b></div><div><span class="sub">合計</span><b>${yen(Y+U*r)}</b><span class="sub">${usd(U+Y/r)}</span></div>`:'';
+$('costl').innerHTML=co.map(x=>`<div class="li"><button class="nm" data-a="editcost" data-i="${esc(x.id)}">${esc(x.name)}<small>${esc(x.day||'')}　${esc(x.cat||'')}</small></button><span class="amt">${x.cur==='円'?yen(num(x.amt)):usd(num(x.amt))}<small>${x.cur==='円'?toU(num(x.amt)):toY(num(x.amt))}</small></span></div>`).join('')||'<p class="empty">旅行中の支払いを記録すると、ここに合計が出ます。</p>';
 INFO.forEach(([k])=>{const e=$('n-'+k);if(f!==e.id)e.value=D['info-'+k]?.v||''});
 $('buyl').innerHTML=list('buy').map(x=>li(x,x.note?`<small>${esc(x.note)}</small>`:'','editbuy')).join('');
 $('memol').innerHTML=list('memo').reverse().map(x=>`<div class="ev"><div class="h"><b class="t">${esc(x.name)}</b><div class="b"><button data-a="editmemo" data-i="${esc(x.id)}" aria-label="メモを編集" title="編集">✏️</button></div></div><p>${esc(x.note)}</p></div>`).join('')||'<p class="empty">行きたいお店、集合場所、思い出などを自由に。</p>';
@@ -285,8 +292,10 @@ memo:a=>({h:a.id?'メモを編集':'メモを書く',f:[['name','タイトル','
 cost:a=>({h:a.id?'支出を編集':'支出を追加',f:[['name','内容','text','required placeholder="例：ランチ"'],['amt','金額','text','required inputmode="decimal"'],['cur','通貨','sel',['ドル','円']],['cat','種類','sel',CAT],['day','日付','sel',['出発前',...DAYS.map(d=>'1/'+d.d)]]]})};
 function open_(n,a,v){F={n,a};const s=FORMS[n](a);v=v||(n==='fix'?{t:D['fix-'+a.id]?.t??FIX.find(f=>f.id===a.id).t,end:D['fix-'+a.id]?.end,memo:D['fix-'+a.id]?.memo}:a.id?{...D[a.id]}:{...a.v});if(v.tz&&Z[v.tz])v.tz=Z[v.tz];
 const L=s.f.map(x=>fld(x,v[x[0]]??'')),i=s.f.findIndex(x=>x[0]==='t'),c=n==='cost'?1:i;if(n==='plan'||n==='cost'||n==='fix')L.splice(c,2,`<div class="two">${L[c]}${L[c+1]}</div>`);
+if(n==='cost')L.splice(2,0,'<p id="camt" aria-live="polite" hidden></p>');
 const del=s.del||(n!=='fix'&&a.id?'削除':0);
-$('fm').innerHTML=`<h2 id="dh">${esc(s.h)}</h2>${L.join('')}<p class="del" id="err" role="alert" hidden></p><div class="act"><button type="button" class="ghost" data-a="close">やめる</button><button class="main">保存</button></div>${del?`<button type="button" class="del" data-a="del">${del}</button>`:''}`;if(!$('dlg').open)$('dlg').showModal()}
+$('fm').innerHTML=`<h2 id="dh">${esc(s.h)}</h2>${L.join('')}<p class="del" id="err" role="alert" hidden></p><div class="act"><button type="button" class="ghost" data-a="close">やめる</button><button class="main">保存</button></div>${del?`<button type="button" class="del" data-a="del">${del}</button>`:''}`;camt();if(!$('dlg').open)$('dlg').showModal()}
+$('fm').oninput=camt;
 const vals=()=>Object.fromEntries(FORMS[F.n](F.a).f.map(([k])=>[k,$('f-'+k).value.trim()]));
 const bad=m=>{$('err').hidden=false;$('err').textContent=m};
 $('fm').onsubmit=e=>{e.preventDefault();const {n,a}=F,v=vals();
@@ -312,7 +321,7 @@ function look(){const t=root.dataset.theme,k=MD!=='auto'?MD:t==='dark'||t==='lig
 function mode(m){MD=MODE.some(x=>x[0]===m)?m:'auto';ls('hw-mode',MD);look();$('mode').innerHTML=MODE.map(([k,n])=>`<button id="mo-${k}" data-a="mode" data-i="${k}" aria-pressed="${k===MD}">${n}</button>`).join('')}
 const themeObs=new MutationObserver(look);themeObs.observe(root,{attributes:true,attributeFilter:['data-theme']});mq.addEventListener?.('change',look);
 mode(ls('hw-mode'));
-const A={settings:()=>$('cfg').showModal(),cclose:()=>$('cfg').close(),gcat:d=>{gc=d.i;guide();$('gc-'+GC.indexOf(gc)).focus({preventScroll:true})},hotel:d=>{const was=myH(),off=was?.[0]===d.i,h=HOTELS.find(x=>x[0]===d.i),val=x=>[x[1],x[2]+', Honolulu / '+x[3]];
+const A={autorate:()=>put('set-rate',null),settings:()=>$('cfg').showModal(),cclose:()=>$('cfg').close(),gcat:d=>{gc=d.i;guide();$('gc-'+GC.indexOf(gc)).focus({preventScroll:true})},hotel:d=>{const was=myH(),off=was?.[0]===d.i,h=HOTELS.find(x=>x[0]===d.i),val=x=>[x[1],x[2]+', Honolulu / '+x[3]];
 ['hotel','addr'].forEach((k,i)=>{const c=D['info-'+k]?.v||'';if(!c||(was&&c===val(was)[i]))put('info-'+k,{kind:'info',v:off?'':val(h)[i]},true)});put('set-hotel',off?null:{kind:'set',v:d.i})},mode:d=>{mode(d.i);$('mo-'+d.i).focus({preventScroll:true})},tab:d=>{tab(d.i);scrollTo(0,0)},day:d=>{ui.day=+d.i;draw()},bag:d=>{ui.bag=d.i;ls('hw-ui',{tab:ui.tab,bag:ui.bag});draw()},
 addplan:d=>open_('plan',{day:ui.day,v:{t:d.t||'',tz:d.z||'H'}}),editplan:d=>open_('plan',{day:D[d.i].day,id:d.i}),editfix:d=>open_('fix',{id:d.i}),
 editpack:d=>open_('pack',{id:d.i}),edittodo:d=>open_('todo',{id:d.i}),editbuy:d=>open_('buy',{id:d.i}),editmemo:d=>open_('memo',{id:d.i}),editcost:d=>open_('cost',{id:d.i}),addmemo:()=>open_('memo',{}),
@@ -339,7 +348,8 @@ TL.addEventListener('keydown',ev=>{const b=ev.target.closest('[data-g]'),k={Arro
 document.querySelectorAll('[data-q]').forEach(f=>f.onsubmit=e=>{e.preventDefault();const k=f.dataset.q,i=$('q-'+k),n=i.value.trim();if(!n)return i.focus();i.value='';add(k,n,k==='pack'?{bag:ui.bag}:{});draw()});
 $('info').innerHTML=INFO.map(([k,l])=>`<label>${l}<input id="n-${k}"></label>`).join('');
 INFO.forEach(([k])=>{let t;$('n-'+k).oninput=e=>{clearTimeout(t);const v=e.target.value;t=setTimeout(()=>put('info-'+k,{kind:'info',v},true),500)}});
-$('usd').oninput=conv;{let t;$('rate').oninput=e=>{conv();clearTimeout(t);const v=e.target.value;t=setTimeout(()=>{put('set-rate',{kind:'set',v},true);draw()},500)}}
+for(const k of ['usd','jpy'])$(k).oninput=()=>{side=k;conv()};
+{let t;$('rate').oninput=e=>{conv();clearTimeout(t);const v=e.target.value;t=setTimeout(()=>{put('set-rate',num(v)?{kind:'set',v}:null,true);draw()},500)};$('rate').onblur=()=>setTimeout(draw,550)}
 
 /* ほかの端末と共有 */
 const SB='https://qadzmphiaxbbajbzzxmq.supabase.co',SK='sb_publishable_0EX2F0ae35C7DV1jtjJ7KQ_H6pbvYgx',TRIP='hawaii-2027-01';
@@ -370,7 +380,7 @@ document.addEventListener('visibilitychange',()=>document.hidden||syncPull());ad
 
 const hot=window.claude?.hot,Q=['q-pack','q-todo','q-buy','usd'];
 hot?.snapshot?.(()=>({tab:ui.tab,day:ui.day,q:Q.map(i=>$(i).value),F,v:F&&$('dlg').open?vals():null}));
-function start(s){s=s||{};ui.day=s.day??today(Date.now());tab(TABS.some(t=>t[0]===(s.tab||ui.tab))?s.tab||ui.tab:'plan');s.q?.forEach((v,i)=>$(Q[i]).value=v);draw();guide();if(s.F&&s.v&&(!s.F.a.id||s.F.n==='fix'||D[s.F.a.id]))open_(s.F.n,s.F.a,s.v);stat();startSync();setInterval(hero,20000)}
+function start(s){s=s||{};ui.day=s.day??today(Date.now());tab(TABS.some(t=>t[0]===(s.tab||ui.tab))?s.tab||ui.tab:'plan');s.q?.forEach((v,i)=>$(Q[i]).value=v);draw();guide();if(s.F&&s.v&&(!s.F.a.id||s.F.n==='fix'||D[s.F.a.id]))open_(s.F.n,s.F.a,s.v);stat();startSync();setInterval(hero,20000);getFx();addEventListener('online',getFx)}
 hot?.ready?hot.ready(start):start(hot?.data);
 navigator.storage?.persist?.();if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }</script></body></html>
